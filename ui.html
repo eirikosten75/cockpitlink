@@ -240,6 +240,9 @@
   .lp-head { display: flex; gap: 10px; align-items: center; padding: 10px 14px; font-size: 13px; }
   .lp-head .led-now { display: inline-block; width: 22px; height: 22px; border-radius: 5px; flex: none; border: 1px solid #0005; }
   .lp-where { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .lp-base { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 0 14px 10px; font-size: 13px; }
+  .lp-base > span:first-child { color: var(--muted); }
+  .lp-base .from { color: var(--muted); font-size: 12px; }
   .lp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
   .lp-bar select { font: inherit; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); max-width: 200px; }
   .lp .rule { grid-template-columns: 22px minmax(0, 1fr) auto; padding: 8px 12px; }
@@ -2645,6 +2648,11 @@ function renderLedPanel() {
   box.innerHTML = `<h2><span class="lp-name"></span><span class="right">
       <button class="small" type="button" data-lp="identify" title="Make this LED blink white on the panel">Identify</button></span></h2>
     <div class="lp-head"><span class="led-now" aria-hidden="true"></span><div><div class="lp-where"></div><div class="lp-now"></div></div></div>
+    <div class="lp-base"><span>Base colour</span>
+      <button class="small cbtn" type="button" data-lp="base" title="The colour this LED shows when no rule sets it – also when MSFS is closed. Choose a colour and brightness."></button>
+      <span class="from"></span>
+      <button class="small" type="button" data-lp="base-reset" title="Remove this LED's own base colour, so it uses the panel's">Use the panel's</button>
+      <button class="small" type="button" data-lp="base-panel" title="The base colour for all LEDs on this panel that have no colour of their own">Whole panel …</button></div>
     <div class="lp-bar"></div>
     <div class="rules" id="lpRules"></div>`;
   box.querySelector(".lp-name").textContent = name;
@@ -2706,6 +2714,37 @@ function updateLedPanelLive() {
   if (led.source) now += ` – set by ${led.source}`;
   const el = head.querySelector(".lp-now");
   if (el.textContent !== now) el.textContent = now;
+  // Base colour: the LED's own, or the panel's
+  const dev = devById(selLed.dev);
+  const row = box.querySelector(".lp-base");
+  if (!row) return;
+  const c = baseColourOf(led.base);
+  const sig = JSON.stringify([led.base, led.base_own, dev?.base]);
+  if (row.dataset.sig === sig) return;
+  row.dataset.sig = sig;
+  row.querySelector('[data-lp="base"]').replaceChildren(swatch(c), document.createTextNode(c.label));
+  row.querySelector(".from").textContent = led.base_own ? "(this LED's own)" : (led.base ? "(from the panel)" : "(none – off)");
+  row.querySelector('[data-lp="base-reset"]').hidden = !led.base_own;
+}
+
+// A base colour from the config (a colour name or an RGB value) as {hex, label} for swatch()
+function baseColourOf(v) {
+  if (!v) return { hex: "000000", label: "off" };
+  return /^#?[0-9a-f]{6}$/i.test(v) ? stateColor({ rgb: v }) : stateColor({ color: v });
+}
+
+// In the colour picker opened for a base colour, the "Base colour" choice is renamed to what it means there
+function paletteBaseLabel(text) {
+  const b = $("pal").querySelector('button[data-c="startup"]');
+  if (b) b.lastChild.textContent = text;
+}
+
+async function setBaseColour(body) {
+  const res = await post("/api/base-colour", { device: selLed.dev, cmd: selLed.cmd, ...body });
+  if (!res.ok) { toast(res.error, true); return; }
+  toast(res.message);
+  await refreshNow();
+  await loadConfigUI();
 }
 
 $("ledPanel").addEventListener("click", (e) => {
@@ -2715,6 +2754,11 @@ $("ledPanel").addEventListener("click", (e) => {
   if (!led) return;
   if (a === "identify") identify(selLed.dev, selLed.cmd);
   if (a === "new") openRuleEditor(null, { device: selLed.dev, led: primaryName(led.names) });
+  const btn = e.target.closest("button[data-lp]");
+  // In the colour picker, "Base colour" means: use the panel's (for an LED) or none (for the panel)
+  if (a === "base") { openPalette(btn, (c) => setBaseColour({ color: c.color === "startup" ? null : (c.rgb ?? c.color) })); paletteBaseLabel("Panel's colour"); }
+  if (a === "base-reset") setBaseColour({ color: null });
+  if (a === "base-panel") { openPalette(btn, (c) => setBaseColour({ whole_panel: true, color: c.color === "startup" ? null : (c.rgb ?? c.color) })); paletteBaseLabel("None"); }
 });
 
 function updateRulesLive() {

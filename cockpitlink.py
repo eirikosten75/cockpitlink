@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.2"
+VERSION = "3.3-test1"
 
 log = logging.getLogger("cockpitlink")
 
@@ -211,6 +211,8 @@ class LedWriter:
             r, g, b = (int(rgb[i:i + 2], 16) for i in (0, 2, 4))
         else:
             name = (color or "off").lower()
+            if name not in self.colors and re.fullmatch(r"#?[0-9a-f]{6}", name):
+                return self.resolve_color(rgb=name)  # a base colour given as RGB, e.g. "804000"
             if name not in self.colors:
                 raise ValueError(f"Unknown colour '{color}'. Known: {', '.join(sorted(self.colors))}")
             r, g, b = self.colors[name]
@@ -1860,6 +1862,60 @@ class Bridge:
             self.reload()
             return msg
 
+    def set_base_colour(self, device: str, cmd: str, colour: str | None, whole_panel: bool = False) -> str:
+        """Sets the base colour of one physical LED (command), or with whole_panel the panel's default base colour.
+        colour is a colour name, an RGB value like "804000", or None to remove the LED's own base colour (it then
+        uses the panel's)."""
+        if colour is not None:
+            colour = str(colour).strip().lower().lstrip("#")
+            if not colour:
+                colour = None
+
+        def change(cfg: dict) -> str:
+            if device not in cfg["devices"]:
+                raise ValueError(f"Unknown device '{device}'")
+            dev = cfg["devices"][device]
+            names = [n for n, c in dev["leds"].items() if c == cmd]
+            # the LED's main name: the first one that is not an automatic ledNN name
+            names.sort(key=lambda n: bool(re.fullmatch(r"led\d+", n)))
+            if not whole_panel and not names:
+                raise ValueError(f"There is no LED {cmd} on '{dev.get('name', device)}'")
+            if colour is not None and colour not in DEFAULT_COLORS and colour not in cfg.get("colors", {}) \
+                    and not re.fullmatch(r"[0-9a-f]{6}", colour):
+                raise ValueError(f"Unknown colour '{colour}'")
+            startup = cfg.setdefault("startup", {})
+            spec = startup.get(device)
+            if isinstance(spec, str):
+                spec = {"default": spec, "leds": {}}
+            spec = dict(spec or {})
+            spec.setdefault("leds", {})
+            label = colour if colour is None or not re.fullmatch(r"[0-9a-f]{6}", colour) else "#" + colour.upper()
+            if whole_panel:
+                if colour is None:
+                    spec.pop("default", None)
+                else:
+                    spec["default"] = colour
+                msg = (f"Base colour of {dev.get('name', device)} set to {label}." if colour is not None
+                       else f"{dev.get('name', device)} has no panel base colour now.")
+            else:
+                for n in names:  # one entry per physical LED, under its first name
+                    spec["leds"].pop(n, None)
+                if colour is not None:
+                    spec["leds"][names[0]] = colour
+                msg = (f"Base colour of {names[0]} (LED {cmd}) set to {label}." if colour is not None
+                       else f"{names[0]} (LED {cmd}) uses the panel's base colour again.")
+            if not spec["leds"]:
+                spec.pop("leds")
+            if not spec:
+                startup.pop(device, None)
+            elif set(spec) == {"default"}:
+                startup[device] = spec["default"]
+            else:
+                startup[device] = spec
+            return msg
+
+        return self._edit_config(change)
+
     def set_led_names(self, device: str, cmd: str, names: list[str]) -> str:
         """Gives one physical LED (command) new names. A name used by rules or base colours can only be
         swapped for exactly one new name; the rules are then updated too."""
@@ -2537,7 +2593,11 @@ class Bridge:
         phys = self.leds.phys_state()
         usage = name_usage(cfg)
         devices = []
+        base = {(d, cfg["devices"][d]["leds"][l]): c for d, l, c in self.plan}
         for dev_id, dev in cfg["devices"].items():
+            spec = cfg.get("startup", {}).get(dev_id)
+            own_cmds = {dev["leds"].get(n) for n in (spec.get("leds", {}) if isinstance(spec, dict) else {})}
+            panel_base = spec if isinstance(spec, str) else (spec or {}).get("default")
             by_cmd: dict[str, list[str]] = {}
             for name, cmd in dev["leds"].items():
                 by_cmd.setdefault(cmd, []).append(name)
@@ -2553,9 +2613,12 @@ class Bridge:
                     "color": st.get("color") if st else None,
                     "source": st.get("source") if st else None,
                     "used_by": {n: usage[(dev_id, n)] for n in names if (dev_id, n) in usage},
+                    "base": base.get((dev_id, cmd)),
+                    "base_own": cmd in own_cmds,
                 })
             devices.append({"id": dev_id, "name": dev.get("name", dev_id), "vid": dev["vid"], "pid": dev["pid"],
-                            "layout": str(dev.get("layout", dev["pid"])).upper(), "leds": leds})
+                            "layout": str(dev.get("layout", dev["pid"])).upper(), "leds": leds,
+                            "base": panel_base})
         rules = self.rules
         return {
             "version": VERSION,
@@ -2759,6 +2822,15 @@ def make_http_handler(bridge: Bridge, ring: RingHandler):
                             self._reply(200, {"ok": True, "message": msg})
                         except OSError as e:
                             self._reply(500, {"ok": False, "error": f"Could not write config.json: {e}"})
+                elif path == "/api/base-colour" and self.command == "POST":
+                    if not self._from_ui():
+                        return self._reply(403, {"ok": False, "error": "Missing X-Bridge-UI"})
+                    try:
+                        msg = bridge.set_base_colour(p["device"], str(p.get("cmd", "")).zfill(2), p.get("color"),
+                                                     bool(p.get("whole_panel")))
+                        self._reply(200, {"ok": True, "message": msg})
+                    except OSError as e:
+                        self._reply(500, {"ok": False, "error": f"Could not write config.json: {e}"})
                 elif path == "/api/devices/layout" and self.command == "POST":
                     if not self._from_ui():
                         return self._reply(403, {"ok": False, "error": "Missing X-Bridge-UI"})
