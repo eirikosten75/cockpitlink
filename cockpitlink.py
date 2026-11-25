@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3-test1"
+VERSION = "3.3-test2"
 
 log = logging.getLogger("cockpitlink")
 
@@ -791,8 +791,8 @@ def load_config(path: str) -> dict:
     if isinstance(cfg, dict) and migrate_led_numbers(cfg):
         validate_config(cfg)
         backup = save_config(path, cfg)
-        log.warning("config.json converted to the LED numbers of Virpil firmware %s (board LEDs 05-24 are now "
-                    "01-20; your LED names and rules are unchanged). The old file is in backups\\%s.",
+        log.warning("config.json converted to the LED numbers of Virpil firmware %s (board LEDs 01-20, grip LEDs "
+                    "21-24; your LED names and rules are unchanged). The old file is in backups\\%s.",
                     REQUIRED_VPC_VERSION, backup.name)
     return validate_config(cfg)
 
@@ -1496,12 +1496,15 @@ def vpc_profile_leds() -> dict[str, dict]:
 
 
 # The LEDs a grip can have, as named for a stick base found by Find new devices (commands 01-04).
-GRIP_LED_CMDS = {f"grip_led{i}": f"{i:02d}" for i in range(1, 5)}
+# A grip (e.g. the WarBRD grip on a stick base) is add-board 1 for the base: with firmware 20261027 its LEDs are
+# 21-40 (VPC Configuration Tool: "Add-boards RGB LED", Slave1 01-20).
+GRIP_LED_CMDS = {f"grip_led{i}": f"{20 + i:02d}" for i in range(1, 5)}
 
 # LED numbers: since 2.0 the bridge uses the numbers of Virpil firmware 20261027 (VPC Software Suite VPC-JOY-20261027),
 # the same as VPC Configuration Tool shows: board LEDs 01-20, slave boards from 21. Older firmware counted the board
 # LEDs from 05; a config.json from before 2.0 is converted once (see migrate_led_numbers).
-LED_NUMBERS = "vpc-20261027"
+LED_NUMBERS = "vpc-20261027-grip21"
+_LED_NUMBERS_BOARD = "vpc-20261027"  # 2.0-3.2: board LEDs right, but grip LEDs still 01-04
 REQUIRED_VPC_VERSION = "20261027"
 
 # Setup files (Settings → Export / Import, and Export on a device card).
@@ -1527,15 +1530,22 @@ IMPORT_SETTINGS = ("sim_poll_ms", "blink_interval_ms", "on_disconnect_color", "o
 
 
 def migrate_led_numbers(cfg: dict) -> bool:
-    """Converts a config.json made for the old firmware (board LEDs 05-24) to the new numbers (01-20).
-    Commands 01-04 (grip LEDs) are kept. Returns True if something was changed."""
-    if cfg.get("led_numbers") == LED_NUMBERS:
+    """Converts a config.json to the LED numbers of firmware 20261027: board LEDs 05-24 (old firmware) become
+    01-20, and the LEDs of a grip (devices whose LEDs are all called grip_led…) move from 01-20 to 21-40, as the
+    grip is add-board 1 of the stick base. Returns True if something was changed."""
+    version = cfg.get("led_numbers")
+    if version == LED_NUMBERS:
         return False
     for spec in cfg.get("devices", {}).values():
-        if isinstance(spec, dict) and isinstance(spec.get("leds"), dict):
-            spec["leds"] = {n: (f"{int(c) - 4:02d}" if str(c).isdigit() and int(c) >= 5 else c)
-                            for n, c in spec["leds"].items()}
+        if not (isinstance(spec, dict) and isinstance(spec.get("leds"), dict)):
+            continue
+        leds = spec["leds"]
+        if version != _LED_NUMBERS_BOARD:
+            leds = {n: (f"{int(c) - 4:02d}" if str(c).isdigit() and int(c) >= 5 else c) for n, c in leds.items()}
             spec.pop("led_numbering", None)
+        if leds and all(n.startswith("grip_led") for n in leds):
+            leds = {n: (f"{int(c) + 20:02d}" if str(c).isdigit() and 1 <= int(c) <= 20 else c) for n, c in leds.items()}
+        spec["leds"] = leds
     cfg["led_numbers"] = LED_NUMBERS
     return True
 
@@ -1838,7 +1848,12 @@ class Bridge:
             elif not self.no_sim and has_any_rules(cfg):
                 self.rules = SimRules(cfg, self.leds)
                 self.rules.start()
-            rule_leds = {(r["device"], cfg["devices"][r["device"]]["leds"][r["led"]]) for r in self.active_rules(cfg)}
+            # LEDs a rule will set itself. A rule that is off, or only for other aircraft, does not set its LED –
+            # that LED gets its base colour.
+            title = (self.rules.aircraft if self.rules else None) or ""
+            rule_leds = {(r["device"], cfg["devices"][r["device"]]["leds"][r["led"]]) for r in self.active_rules(cfg)
+                         if r.get("enabled", True) is not False
+                         and (not r.get("aircraft_contains") or r["aircraft_contains"].lower() in title.lower())}
             connected = bool(self.rules and self.rules.connected)
             # With MSFS connected the rules set their own LEDs in the next round; otherwise they get the base colour.
             skip = rule_leds if connected else set()

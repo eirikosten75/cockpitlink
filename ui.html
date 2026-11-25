@@ -620,7 +620,7 @@
     <details id="rMore">
       <summary>More options: only for certain aircraft, extra condition</summary>
       <div style="display:grid;gap:12px;margin-top:10px">
-        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>Not applied to other aircraft: the LED then keeps whatever it last had.</small></label>
+        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>A part of the aircraft name only – not a condition (use the extra condition below for that). Other aircraft: the rule does nothing.</small></label>
         <div class="oi">
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rOiOn"> <b>Only when</b> another simvar meets a condition</label>
           <div id="rOiBody" style="display:grid;gap:8px">
@@ -3137,7 +3137,10 @@ $("rSave").addEventListener("click", async () => {
     delete r.only_if;
     delete r.otherwise;
   }
+  const looksLikeCondition = /[<>=]|^[A-Z0-9]+_[A-Z0-9_]+(:\d+)?$/.test(ac);
   const err = !r.name ? "Give the rule a name." : !r.simvar ? "Choose a simvar from the list." :
+    looksLikeCondition ? "“Only when the aircraft name contains” is for a part of the aircraft name, e.g. Comanche – " +
+      "not a condition. For a condition such as SIM_ON_GROUND = 0, tick the extra condition below." :
     ($("rOiOn").checked && !r.only_if.simvar) ? "Choose a simvar for the condition, or turn it off." :
     !r.states.length ? "The rule needs at least one state." : "";
   if (err) { $("rErr").textContent = err; return; }

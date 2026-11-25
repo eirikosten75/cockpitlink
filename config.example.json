@@ -9,7 +9,7 @@
     "http_port": 8765,
     "udp_port": 8766
   },
-  "led_numbers": "vpc-20261027",
+  "led_numbers": "vpc-20261027-grip21",
   "sim_poll_ms": 200,
   "blink_interval_ms": 500,
   "on_disconnect_color": "startup",
