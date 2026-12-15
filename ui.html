@@ -2869,10 +2869,12 @@ function makeSimvarPicker(root, onChange) {
       list.style.display = "block";
       return;
     }
-    const r = await (await fetch("/api/simvars?limit=40&q=" + encodeURIComponent(text))).json();
+    const r = await (await fetch("/api/simvars?limit=400&q=" + encodeURIComponent(text))).json();
     results = r.results;
     sel = -1;
-    list.innerHTML = results.map((s, i) => `<div data-i="${i}"><b>${esc(s.name)}</b> <small>${esc(s.unit)}</small><i>${esc(s.desc)} · ${esc(s.category)}</i></div>`).join("") ||
+    const more = (r.matches ?? results.length) > results.length
+      ? `<div style="cursor:default"><i>Showing ${results.length} of ${r.matches} matches – type more words to narrow the list.</i></div>` : "";
+    list.innerHTML = (results.map((s, i) => `<div data-i="${i}"><b>${esc(s.name)}</b> <small>${esc(s.unit)}</small><i>${esc(s.desc)} · ${esc(s.category)}</i></div>`).join("") + more) ||
       `<div style="cursor:default"><i>No matches</i></div>`;
     list.style.display = "block";
   }

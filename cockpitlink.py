@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3-test3"
+VERSION = "3.3-test4"
 
 log = logging.getLogger("cockpitlink")
 
@@ -2715,7 +2715,8 @@ def make_http_handler(bridge: Bridge, ring: RingHandler):
                 elif path == "/api/status":
                     self._reply(200, bridge.status())
                 elif path == "/api/simvars":
-                    self._reply(200, {"results": search_simvars(p.get("q", ""), int(p.get("limit", 40) or 40)),
+                    found = search_simvars(p.get("q", ""), len(simvar_catalog()))
+                    self._reply(200, {"results": found[:int(p.get("limit", 40) or 40)], "matches": len(found),
                                       "total": len(simvar_catalog())})
                 elif path == "/api/live":
                     watch = [w for w in str(p.get("watch", "")).split(",") if w]
