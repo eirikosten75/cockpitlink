@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3-test5"
+VERSION = "3.3-test6"
 
 log = logging.getLogger("cockpitlink")
 
@@ -669,11 +669,18 @@ class SimRules(threading.Thread):
                 self.aircraft = title
                 self.choose_profile()
             seen: set[str] = set()
+            # LEDs that have a rule for this aircraft: rules for all aircraft leave them alone, so the two
+            # do not take turns setting the LED.
+            own = {(r["device"], r["led"]) for r in self.rules
+                   if r.get("enabled", True) is not False and r.get("aircraft_contains") and title
+                   and r["aircraft_contains"].lower() in title.lower()}
             for rule in self.rules:
                 if rule.get("enabled", True) is False:
                     continue
                 ac = rule.get("aircraft_contains")
                 if ac and (not title or ac.lower() not in title.lower()):
+                    continue
+                if not ac and (rule["device"], rule["led"]) in own:
                     continue
                 only_if = rule.get("only_if")
                 if only_if:
