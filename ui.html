@@ -620,7 +620,7 @@
     <details id="rMore">
       <summary>More options: only for certain aircraft, extra condition</summary>
       <div style="display:grid;gap:12px;margin-top:10px">
-        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>A part of the aircraft name only – not a condition (use the extra condition below for that). Other aircraft: the rule does nothing.</small></label>
+        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>A part of the aircraft name only – not a condition (use the extra condition below for that). Put ^ first to match the start of the name: <code>^Spitfire Mk </code> matches “Spitfire Mk XVI” but not “FlyingIron Spitfire Mk IX”. Other aircraft: the rule does nothing.</small></label>
         <div class="oi">
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rOiOn"> <b>Only when</b> another simvar meets a condition</label>
           <div id="rOiBody" style="display:grid;gap:8px">
@@ -2566,7 +2566,9 @@ function ruleRow(rule, i, upJ, downJ, takenBy, activeName) {
   row.querySelector(".nm").textContent = rule.name || "(no name)";
   let sub = rule.simvar;
   if (rule.only_if) sub += `  ·  only when ${rule.only_if.simvar} ${condText(rule.only_if.if)}`;
-  if (rule.aircraft_contains) sub += `  ·  only aircraft with “${rule.aircraft_contains}”`;
+  if (rule.aircraft_contains) sub += rule.aircraft_contains.startsWith("^")
+    ? `  ·  only aircraft whose name starts with “${rule.aircraft_contains.slice(1)}”`
+    : `  ·  only aircraft with “${rule.aircraft_contains}”`;
   row.querySelector(".sub").textContent = sub;
   if (takenBy.has("*") || takenBy.has(physKey(rule.device, rule.led))) {
     const o = document.createElement("div");
@@ -3145,7 +3147,8 @@ $("rSave").addEventListener("click", async () => {
   r.led = $("rLed").value;
   r.simvar = edit.picker.value;
   if ($("rEnabled").checked) delete r.enabled; else r.enabled = false;
-  const ac = $("rAircraft").value.trim();
+  // Keep a space at the end ("^Spitfire Mk " is not "^Spitfire Mk1a"), but not one at the start
+  const ac = $("rAircraft").value.trim() ? $("rAircraft").value.replace(/^\s+/, "") : "";
   if (ac) r.aircraft_contains = ac; else delete r.aircraft_contains;
   if ($("rOiOn").checked) {
     r.only_if = { simvar: edit.oiPicker.value, if: edit.oi.if };

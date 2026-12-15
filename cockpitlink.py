@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3-test6"
+VERSION = "3.3-test7"
 
 log = logging.getLogger("cockpitlink")
 
@@ -501,6 +501,18 @@ def simvar_known(name: str) -> bool:
     return bool(m and f"{m.group(1)}:index" in names)
 
 
+def aircraft_matches(pattern: str | None, title: str | None) -> bool:
+    """A rule's aircraft_contains: a part of the aircraft name, or with ^ first the start of the name
+    ("^Spitfire Mk " matches "Spitfire Mk XVI" but not "FlyingIron Spitfire Mk IX"). Case is ignored."""
+    if not pattern:
+        return True
+    if not title:
+        return False
+    if pattern.startswith("^"):
+        return title.lower().startswith(pattern[1:].lower())
+    return pattern.lower() in title.lower()
+
+
 def search_simvars(q: str, limit: int = 40) -> list[dict]:
     words = [w for w in re.split(r"[\s_]+", q.lower()) if w]
     res = []
@@ -672,13 +684,13 @@ class SimRules(threading.Thread):
             # LEDs that have a rule for this aircraft: rules for all aircraft leave them alone, so the two
             # do not take turns setting the LED.
             own = {(r["device"], r["led"]) for r in self.rules
-                   if r.get("enabled", True) is not False and r.get("aircraft_contains") and title
-                   and r["aircraft_contains"].lower() in title.lower()}
+                   if r.get("enabled", True) is not False and r.get("aircraft_contains")
+                   and aircraft_matches(r["aircraft_contains"], title)}
             for rule in self.rules:
                 if rule.get("enabled", True) is False:
                     continue
                 ac = rule.get("aircraft_contains")
-                if ac and (not title or ac.lower() not in title.lower()):
+                if ac and not aircraft_matches(ac, title):
                     continue
                 if not ac and (rule["device"], rule["led"]) in own:
                     continue
@@ -1860,7 +1872,7 @@ class Bridge:
             title = (self.rules.aircraft if self.rules else None) or ""
             rule_leds = {(r["device"], cfg["devices"][r["device"]]["leds"][r["led"]]) for r in self.active_rules(cfg)
                          if r.get("enabled", True) is not False
-                         and (not r.get("aircraft_contains") or r["aircraft_contains"].lower() in title.lower())}
+                         and aircraft_matches(r.get("aircraft_contains"), title)}
             connected = bool(self.rules and self.rules.connected)
             # With MSFS connected the rules set their own LEDs in the next round; otherwise they get the base colour.
             skip = rule_leds if connected else set()
