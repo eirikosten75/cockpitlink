@@ -18,7 +18,7 @@ The LEDs themselves are driven through Virpil's own `VPC_LED_Control.exe`, which
 **From the Microsoft Store:** [CockpitLink in the Microsoft Store](https://apps.microsoft.com/detail/9PD2QM3K4D3X) –
 installs and updates by itself. Or download the zip from GitHub (the same program):
 
-**[Download the latest version (CockpitLink-v3.2.zip)](https://github.com/eirikosten75/cockpitlink/releases/download/v3.2/CockpitLink-v3.2.zip)**
+**[Download the latest version (CockpitLink-v3.3.zip)](https://github.com/eirikosten75/cockpitlink/releases/download/v3.3/CockpitLink-v3.3.zip)**
 – or see all versions under [Releases](https://github.com/eirikosten75/cockpitlink/releases).
 
 The zip contains `CockpitLink.exe` (no Python needed), `config.example.json`, this README and the licence. Unzip it to a folder of your choice and follow the quick start below. On the first start the bridge finds
