@@ -6,6 +6,27 @@ All notable changes to CockpitLink (called Virpil LED Bridge before 3.0). Downlo
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.3] – 2026-12-31
+
+### Added
+- **Base colour per LED** in the Panels tab: the chosen LED's base colour with a picker for colour and brightness,
+  *Use the panel's* to go back to the panel's colour, and *Whole panel …* for the panel's default. Base colours can
+  also be RGB values.
+- **Copy and paste rules.** Each rule has a *Copy* button (Rules tab and the LED panel). *Paste* on an LED in the
+  Panels tab puts a copy on that LED; *Paste* in the Rules tab keeps its LED. The copy opens in the rule editor first.
+- **Aircraft names that start with …:** put `^` first in *Only when the aircraft name contains* to match the start
+  of the name – `^Spitfire Mk ` matches “Spitfire Mk XVI” but not “FlyingIron Spitfire Mk IX”.
+
+### Changed
+- **A rule for the aircraft you fly wins** over a rule for all aircraft on the same LED, so the two no longer take
+  turns setting it.
+- **The simvar search shows every match**, with the number of matches.
+- Grip LEDs are 21–24 with firmware 20261027 (a grip is add-board 1 of its stick base). Setups whose grip LEDs are
+  still 01–04 are converted once, with a backup first.
+- After a reload, an LED whose only rule is off or for other aircraft gets its base colour instead of nothing.
+- The rule editor refuses a condition such as `SIM_ON_GROUND = 0` in the aircraft name field and points to the extra
+  condition.
+
 ## [3.2] – 2026-11-25
 
 ### Added

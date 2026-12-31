@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3-test7"
+VERSION = "3.3"
 
 log = logging.getLogger("cockpitlink")
 
@@ -79,9 +79,17 @@ def quantize(v: int) -> int:
     return min(VIRPIL_LEVELS, key=lambda lvl: abs(lvl - v))
 
 
+_NUITKA = "__compiled__" in globals()  # built with Nuitka instead of PyInstaller
+
+
+def _exe_path() -> Path:
+    """The exe itself. A Nuitka onefile exe runs from a temporary folder, so use the path it was started with."""
+    return Path(os.path.abspath(sys.argv[0])) if _NUITKA else Path(sys.executable)
+
+
 def app_dir() -> Path:
     """The folder of the exe (or of the script when run from Python)."""
-    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+    return _exe_path().parent if (getattr(sys, "frozen", False) or _NUITKA) else Path(__file__).parent
 
 
 # Your files – config.json, layouts.json, backups, photos and bridge.log – are kept in one data folder:
@@ -2971,9 +2979,9 @@ _OLD_RUN_NAME = "VirpilLedBridge"  # before 3.0
 
 def autostart_command() -> str | None:
     """The command Windows should run at sign-in, or None when not running as the exe."""
-    if os.name != "nt" or not getattr(sys, "frozen", False):
+    if os.name != "nt" or not (getattr(sys, "frozen", False) or _NUITKA):
         return None
-    return f'"{sys.executable}"'
+    return f'"{_exe_path()}"'
 
 
 # The Microsoft Store version starts with Windows through a startup task in its package, not the Run key.
