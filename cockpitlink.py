@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.2"
+VERSION = "3.3"
 
 log = logging.getLogger("cockpitlink")
 
@@ -79,9 +79,17 @@ def quantize(v: int) -> int:
     return min(VIRPIL_LEVELS, key=lambda lvl: abs(lvl - v))
 
 
+_NUITKA = "__compiled__" in globals()  # built with Nuitka instead of PyInstaller
+
+
+def _exe_path() -> Path:
+    """The exe itself. A Nuitka onefile exe runs from a temporary folder, so use the path it was started with."""
+    return Path(os.path.abspath(sys.argv[0])) if _NUITKA else Path(sys.executable)
+
+
 def app_dir() -> Path:
     """The folder of the exe (or of the script when run from Python)."""
-    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+    return _exe_path().parent if (getattr(sys, "frozen", False) or _NUITKA) else Path(__file__).parent
 
 
 # Your files – config.json, layouts.json, backups, photos and bridge.log – are kept in one data folder:
@@ -211,6 +219,8 @@ class LedWriter:
             r, g, b = (int(rgb[i:i + 2], 16) for i in (0, 2, 4))
         else:
             name = (color or "off").lower()
+            if name not in self.colors and re.fullmatch(r"#?[0-9a-f]{6}", name):
+                return self.resolve_color(rgb=name)  # a base colour given as RGB, e.g. "804000"
             if name not in self.colors:
                 raise ValueError(f"Unknown colour '{color}'. Known: {', '.join(sorted(self.colors))}")
             r, g, b = self.colors[name]
@@ -499,6 +509,18 @@ def simvar_known(name: str) -> bool:
     return bool(m and f"{m.group(1)}:index" in names)
 
 
+def aircraft_matches(pattern: str | None, title: str | None) -> bool:
+    """A rule's aircraft_contains: a part of the aircraft name, or with ^ first the start of the name
+    ("^Spitfire Mk " matches "Spitfire Mk XVI" but not "FlyingIron Spitfire Mk IX"). Case is ignored."""
+    if not pattern:
+        return True
+    if not title:
+        return False
+    if pattern.startswith("^"):
+        return title.lower().startswith(pattern[1:].lower())
+    return pattern.lower() in title.lower()
+
+
 def search_simvars(q: str, limit: int = 40) -> list[dict]:
     words = [w for w in re.split(r"[\s_]+", q.lower()) if w]
     res = []
@@ -667,11 +689,18 @@ class SimRules(threading.Thread):
                 self.aircraft = title
                 self.choose_profile()
             seen: set[str] = set()
+            # LEDs that have a rule for this aircraft: rules for all aircraft leave them alone, so the two
+            # do not take turns setting the LED.
+            own = {(r["device"], r["led"]) for r in self.rules
+                   if r.get("enabled", True) is not False and r.get("aircraft_contains")
+                   and aircraft_matches(r["aircraft_contains"], title)}
             for rule in self.rules:
                 if rule.get("enabled", True) is False:
                     continue
                 ac = rule.get("aircraft_contains")
-                if ac and (not title or ac.lower() not in title.lower()):
+                if ac and not aircraft_matches(ac, title):
+                    continue
+                if not ac and (rule["device"], rule["led"]) in own:
                     continue
                 only_if = rule.get("only_if")
                 if only_if:
@@ -789,8 +818,8 @@ def load_config(path: str) -> dict:
     if isinstance(cfg, dict) and migrate_led_numbers(cfg):
         validate_config(cfg)
         backup = save_config(path, cfg)
-        log.warning("config.json converted to the LED numbers of Virpil firmware %s (board LEDs 05-24 are now "
-                    "01-20; your LED names and rules are unchanged). The old file is in backups\\%s.",
+        log.warning("config.json converted to the LED numbers of Virpil firmware %s (board LEDs 01-20, grip LEDs "
+                    "21-24; your LED names and rules are unchanged). The old file is in backups\\%s.",
                     REQUIRED_VPC_VERSION, backup.name)
     return validate_config(cfg)
 
@@ -1494,12 +1523,15 @@ def vpc_profile_leds() -> dict[str, dict]:
 
 
 # The LEDs a grip can have, as named for a stick base found by Find new devices (commands 01-04).
-GRIP_LED_CMDS = {f"grip_led{i}": f"{i:02d}" for i in range(1, 5)}
+# A grip (e.g. the WarBRD grip on a stick base) is add-board 1 for the base: with firmware 20261027 its LEDs are
+# 21-40 (VPC Configuration Tool: "Add-boards RGB LED", Slave1 01-20).
+GRIP_LED_CMDS = {f"grip_led{i}": f"{20 + i:02d}" for i in range(1, 5)}
 
 # LED numbers: since 2.0 the bridge uses the numbers of Virpil firmware 20261027 (VPC Software Suite VPC-JOY-20261027),
 # the same as VPC Configuration Tool shows: board LEDs 01-20, slave boards from 21. Older firmware counted the board
 # LEDs from 05; a config.json from before 2.0 is converted once (see migrate_led_numbers).
-LED_NUMBERS = "vpc-20261027"
+LED_NUMBERS = "vpc-20261027-grip21"
+_LED_NUMBERS_BOARD = "vpc-20261027"  # 2.0-3.2: board LEDs right, but grip LEDs still 01-04
 REQUIRED_VPC_VERSION = "20261027"
 
 # Setup files (Settings → Export / Import, and Export on a device card).
@@ -1525,15 +1557,22 @@ IMPORT_SETTINGS = ("sim_poll_ms", "blink_interval_ms", "on_disconnect_color", "o
 
 
 def migrate_led_numbers(cfg: dict) -> bool:
-    """Converts a config.json made for the old firmware (board LEDs 05-24) to the new numbers (01-20).
-    Commands 01-04 (grip LEDs) are kept. Returns True if something was changed."""
-    if cfg.get("led_numbers") == LED_NUMBERS:
+    """Converts a config.json to the LED numbers of firmware 20261027: board LEDs 05-24 (old firmware) become
+    01-20, and the LEDs of a grip (devices whose LEDs are all called grip_led…) move from 01-20 to 21-40, as the
+    grip is add-board 1 of the stick base. Returns True if something was changed."""
+    version = cfg.get("led_numbers")
+    if version == LED_NUMBERS:
         return False
     for spec in cfg.get("devices", {}).values():
-        if isinstance(spec, dict) and isinstance(spec.get("leds"), dict):
-            spec["leds"] = {n: (f"{int(c) - 4:02d}" if str(c).isdigit() and int(c) >= 5 else c)
-                            for n, c in spec["leds"].items()}
+        if not (isinstance(spec, dict) and isinstance(spec.get("leds"), dict)):
+            continue
+        leds = spec["leds"]
+        if version != _LED_NUMBERS_BOARD:
+            leds = {n: (f"{int(c) - 4:02d}" if str(c).isdigit() and int(c) >= 5 else c) for n, c in leds.items()}
             spec.pop("led_numbering", None)
+        if leds and all(n.startswith("grip_led") for n in leds):
+            leds = {n: (f"{int(c) + 20:02d}" if str(c).isdigit() and 1 <= int(c) <= 20 else c) for n, c in leds.items()}
+        spec["leds"] = leds
     cfg["led_numbers"] = LED_NUMBERS
     return True
 
@@ -1836,7 +1875,12 @@ class Bridge:
             elif not self.no_sim and has_any_rules(cfg):
                 self.rules = SimRules(cfg, self.leds)
                 self.rules.start()
-            rule_leds = {(r["device"], cfg["devices"][r["device"]]["leds"][r["led"]]) for r in self.active_rules(cfg)}
+            # LEDs a rule will set itself. A rule that is off, or only for other aircraft, does not set its LED –
+            # that LED gets its base colour.
+            title = (self.rules.aircraft if self.rules else None) or ""
+            rule_leds = {(r["device"], cfg["devices"][r["device"]]["leds"][r["led"]]) for r in self.active_rules(cfg)
+                         if r.get("enabled", True) is not False
+                         and aircraft_matches(r.get("aircraft_contains"), title)}
             connected = bool(self.rules and self.rules.connected)
             # With MSFS connected the rules set their own LEDs in the next round; otherwise they get the base colour.
             skip = rule_leds if connected else set()
@@ -1859,6 +1903,60 @@ class Bridge:
             log.info("Saved config.json (backup of the previous one: %s)", backup.name)
             self.reload()
             return msg
+
+    def set_base_colour(self, device: str, cmd: str, colour: str | None, whole_panel: bool = False) -> str:
+        """Sets the base colour of one physical LED (command), or with whole_panel the panel's default base colour.
+        colour is a colour name, an RGB value like "804000", or None to remove the LED's own base colour (it then
+        uses the panel's)."""
+        if colour is not None:
+            colour = str(colour).strip().lower().lstrip("#")
+            if not colour:
+                colour = None
+
+        def change(cfg: dict) -> str:
+            if device not in cfg["devices"]:
+                raise ValueError(f"Unknown device '{device}'")
+            dev = cfg["devices"][device]
+            names = [n for n, c in dev["leds"].items() if c == cmd]
+            # the LED's main name: the first one that is not an automatic ledNN name
+            names.sort(key=lambda n: bool(re.fullmatch(r"led\d+", n)))
+            if not whole_panel and not names:
+                raise ValueError(f"There is no LED {cmd} on '{dev.get('name', device)}'")
+            if colour is not None and colour not in DEFAULT_COLORS and colour not in cfg.get("colors", {}) \
+                    and not re.fullmatch(r"[0-9a-f]{6}", colour):
+                raise ValueError(f"Unknown colour '{colour}'")
+            startup = cfg.setdefault("startup", {})
+            spec = startup.get(device)
+            if isinstance(spec, str):
+                spec = {"default": spec, "leds": {}}
+            spec = dict(spec or {})
+            spec.setdefault("leds", {})
+            label = colour if colour is None or not re.fullmatch(r"[0-9a-f]{6}", colour) else "#" + colour.upper()
+            if whole_panel:
+                if colour is None:
+                    spec.pop("default", None)
+                else:
+                    spec["default"] = colour
+                msg = (f"Base colour of {dev.get('name', device)} set to {label}." if colour is not None
+                       else f"{dev.get('name', device)} has no panel base colour now.")
+            else:
+                for n in names:  # one entry per physical LED, under its first name
+                    spec["leds"].pop(n, None)
+                if colour is not None:
+                    spec["leds"][names[0]] = colour
+                msg = (f"Base colour of {names[0]} (LED {cmd}) set to {label}." if colour is not None
+                       else f"{names[0]} (LED {cmd}) uses the panel's base colour again.")
+            if not spec["leds"]:
+                spec.pop("leds")
+            if not spec:
+                startup.pop(device, None)
+            elif set(spec) == {"default"}:
+                startup[device] = spec["default"]
+            else:
+                startup[device] = spec
+            return msg
+
+        return self._edit_config(change)
 
     def set_led_names(self, device: str, cmd: str, names: list[str]) -> str:
         """Gives one physical LED (command) new names. A name used by rules or base colours can only be
@@ -2537,7 +2635,11 @@ class Bridge:
         phys = self.leds.phys_state()
         usage = name_usage(cfg)
         devices = []
+        base = {(d, cfg["devices"][d]["leds"][l]): c for d, l, c in self.plan}
         for dev_id, dev in cfg["devices"].items():
+            spec = cfg.get("startup", {}).get(dev_id)
+            own_cmds = {dev["leds"].get(n) for n in (spec.get("leds", {}) if isinstance(spec, dict) else {})}
+            panel_base = spec if isinstance(spec, str) else (spec or {}).get("default")
             by_cmd: dict[str, list[str]] = {}
             for name, cmd in dev["leds"].items():
                 by_cmd.setdefault(cmd, []).append(name)
@@ -2553,9 +2655,12 @@ class Bridge:
                     "color": st.get("color") if st else None,
                     "source": st.get("source") if st else None,
                     "used_by": {n: usage[(dev_id, n)] for n in names if (dev_id, n) in usage},
+                    "base": base.get((dev_id, cmd)),
+                    "base_own": cmd in own_cmds,
                 })
             devices.append({"id": dev_id, "name": dev.get("name", dev_id), "vid": dev["vid"], "pid": dev["pid"],
-                            "layout": str(dev.get("layout", dev["pid"])).upper(), "leds": leds})
+                            "layout": str(dev.get("layout", dev["pid"])).upper(), "leds": leds,
+                            "base": panel_base})
         rules = self.rules
         return {
             "version": VERSION,
@@ -2637,7 +2742,8 @@ def make_http_handler(bridge: Bridge, ring: RingHandler):
                 elif path == "/api/status":
                     self._reply(200, bridge.status())
                 elif path == "/api/simvars":
-                    self._reply(200, {"results": search_simvars(p.get("q", ""), int(p.get("limit", 40) or 40)),
+                    found = search_simvars(p.get("q", ""), len(simvar_catalog()))
+                    self._reply(200, {"results": found[:int(p["limit"])] if p.get("limit") else found, "matches": len(found),
                                       "total": len(simvar_catalog())})
                 elif path == "/api/live":
                     watch = [w for w in str(p.get("watch", "")).split(",") if w]
@@ -2759,6 +2865,15 @@ def make_http_handler(bridge: Bridge, ring: RingHandler):
                             self._reply(200, {"ok": True, "message": msg})
                         except OSError as e:
                             self._reply(500, {"ok": False, "error": f"Could not write config.json: {e}"})
+                elif path == "/api/base-colour" and self.command == "POST":
+                    if not self._from_ui():
+                        return self._reply(403, {"ok": False, "error": "Missing X-Bridge-UI"})
+                    try:
+                        msg = bridge.set_base_colour(p["device"], str(p.get("cmd", "")).zfill(2), p.get("color"),
+                                                     bool(p.get("whole_panel")))
+                        self._reply(200, {"ok": True, "message": msg})
+                    except OSError as e:
+                        self._reply(500, {"ok": False, "error": f"Could not write config.json: {e}"})
                 elif path == "/api/devices/layout" and self.command == "POST":
                     if not self._from_ui():
                         return self._reply(403, {"ok": False, "error": "Missing X-Bridge-UI"})
@@ -2864,9 +2979,9 @@ _OLD_RUN_NAME = "VirpilLedBridge"  # before 3.0
 
 def autostart_command() -> str | None:
     """The command Windows should run at sign-in, or None when not running as the exe."""
-    if os.name != "nt" or not getattr(sys, "frozen", False):
+    if os.name != "nt" or not (getattr(sys, "frozen", False) or _NUITKA):
         return None
-    return f'"{sys.executable}"'
+    return f'"{_exe_path()}"'
 
 
 # The Microsoft Store version starts with Windows through a startup task in its package, not the Run key.

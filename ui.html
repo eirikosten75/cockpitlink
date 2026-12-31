@@ -240,6 +240,9 @@
   .lp-head { display: flex; gap: 10px; align-items: center; padding: 10px 14px; font-size: 13px; }
   .lp-head .led-now { display: inline-block; width: 22px; height: 22px; border-radius: 5px; flex: none; border: 1px solid #0005; }
   .lp-where { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .lp-base { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 0 14px 10px; font-size: 13px; }
+  .lp-base > span:first-child { color: var(--muted); }
+  .lp-base .from { color: var(--muted); font-size: 12px; }
   .lp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
   .lp-bar select { font: inherit; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); max-width: 200px; }
   .lp .rule { grid-template-columns: 22px minmax(0, 1fr) auto; padding: 8px 12px; }
@@ -461,7 +464,7 @@
 
   <section id="pane-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
     <div class="card" id="rulesCard">
-      <h2><span id="rulesTitle">Rules</span><span class="right"><small id="rulesInfo"></small><button class="small primary" type="button" id="btnNewRule">New rule</button></span></h2>
+      <h2><span id="rulesTitle">Rules</span><span class="right"><small id="rulesInfo"></small><button class="small" type="button" id="btnPasteRule" hidden title="Paste the copied rule – it opens in the editor first">Paste</button><button class="small primary" type="button" id="btnNewRule">New rule</button></span></h2>
       <div class="prof-bar" id="profBar" hidden></div>
       <div id="profSet"></div>
       <div class="rules" id="rules"></div>
@@ -617,7 +620,7 @@
     <details id="rMore">
       <summary>More options: only for certain aircraft, extra condition</summary>
       <div style="display:grid;gap:12px;margin-top:10px">
-        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>Not applied to other aircraft: the LED then keeps whatever it last had.</small></label>
+        <label class="fld"><span>Only when the aircraft name contains</span><input type="text" id="rAircraft" placeholder="e.g. Cessna (empty = all aircraft)"><small>A part of the aircraft name only – not a condition (use the extra condition below for that). Put ^ first to match the start of the name: <code>^Spitfire Mk </code> matches “Spitfire Mk XVI” but not “FlyingIron Spitfire Mk IX”. Other aircraft: the rule does nothing.</small></label>
         <div class="oi">
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rOiOn"> <b>Only when</b> another simvar meets a condition</label>
           <div id="rOiBody" style="display:grid;gap:8px">
@@ -2555,6 +2558,7 @@ function ruleRow(rule, i, upJ, downJ, takenBy, activeName) {
     <div class="val" title="Current value from MSFS"></div>
     <div class="acts">
       <button class="small" type="button" data-act="edit" aria-label="Edit rule ${esc(rule.name || "(no name)")}">Edit</button>
+      <button class="small" type="button" data-act="copy" title="Copy the rule, to paste it on another LED or in a profile" aria-label="Copy rule ${esc(rule.name || "(no name)")}">Copy</button>
       <button class="small" type="button" data-act="move" data-j="${upJ ?? ""}" title="Move up" aria-label="Move rule ${esc(rule.name || "")} up" ${upJ == null ? "disabled" : ""}>↑</button>
       <button class="small" type="button" data-act="move" data-j="${downJ ?? ""}" title="Move down" aria-label="Move rule ${esc(rule.name || "")} down" ${downJ == null ? "disabled" : ""}>↓</button>
     </div>
@@ -2562,7 +2566,9 @@ function ruleRow(rule, i, upJ, downJ, takenBy, activeName) {
   row.querySelector(".nm").textContent = rule.name || "(no name)";
   let sub = rule.simvar;
   if (rule.only_if) sub += `  ·  only when ${rule.only_if.simvar} ${condText(rule.only_if.if)}`;
-  if (rule.aircraft_contains) sub += `  ·  only aircraft with “${rule.aircraft_contains}”`;
+  if (rule.aircraft_contains) sub += rule.aircraft_contains.startsWith("^")
+    ? `  ·  only aircraft whose name starts with “${rule.aircraft_contains.slice(1)}”`
+    : `  ·  only aircraft with “${rule.aircraft_contains}”`;
   row.querySelector(".sub").textContent = sub;
   if (takenBy.has("*") || takenBy.has(physKey(rule.device, rule.led))) {
     const o = document.createElement("div");
@@ -2645,6 +2651,11 @@ function renderLedPanel() {
   box.innerHTML = `<h2><span class="lp-name"></span><span class="right">
       <button class="small" type="button" data-lp="identify" title="Make this LED blink white on the panel">Identify</button></span></h2>
     <div class="lp-head"><span class="led-now" aria-hidden="true"></span><div><div class="lp-where"></div><div class="lp-now"></div></div></div>
+    <div class="lp-base"><span>Base colour</span>
+      <button class="small cbtn" type="button" data-lp="base" title="The colour this LED shows when no rule sets it – also when MSFS is closed. Choose a colour and brightness."></button>
+      <span class="from"></span>
+      <button class="small" type="button" data-lp="base-reset" title="Remove this LED's own base colour, so it uses the panel's">Use the panel's</button>
+      <button class="small" type="button" data-lp="base-panel" title="The base colour for all LEDs on this panel that have no colour of their own">Whole panel …</button></div>
     <div class="lp-bar"></div>
     <div class="rules" id="lpRules"></div>`;
   box.querySelector(".lp-name").textContent = name;
@@ -2669,6 +2680,13 @@ function renderLedPanel() {
   add.dataset.lp = "new";
   add.textContent = "+ New rule for this LED";
   bar.appendChild(add);
+  const paste = document.createElement("button");
+  paste.type = "button";
+  paste.className = "small paste-rule";
+  paste.dataset.lp = "paste";
+  paste.title = "Paste the copied rule on this LED – it opens in the editor first";
+  bar.appendChild(paste);
+  updatePasteButtons();
 
   const key = dev.id + "/" + led.cmd;
   const rules = scopeRules();
@@ -2706,6 +2724,37 @@ function updateLedPanelLive() {
   if (led.source) now += ` – set by ${led.source}`;
   const el = head.querySelector(".lp-now");
   if (el.textContent !== now) el.textContent = now;
+  // Base colour: the LED's own, or the panel's
+  const dev = devById(selLed.dev);
+  const row = box.querySelector(".lp-base");
+  if (!row) return;
+  const c = baseColourOf(led.base);
+  const sig = JSON.stringify([led.base, led.base_own, dev?.base]);
+  if (row.dataset.sig === sig) return;
+  row.dataset.sig = sig;
+  row.querySelector('[data-lp="base"]').replaceChildren(swatch(c), document.createTextNode(c.label));
+  row.querySelector(".from").textContent = led.base_own ? "(this LED's own)" : (led.base ? "(from the panel)" : "(none – off)");
+  row.querySelector('[data-lp="base-reset"]').hidden = !led.base_own;
+}
+
+// A base colour from the config (a colour name or an RGB value) as {hex, label} for swatch()
+function baseColourOf(v) {
+  if (!v) return { hex: "000000", label: "off" };
+  return /^#?[0-9a-f]{6}$/i.test(v) ? stateColor({ rgb: v }) : stateColor({ color: v });
+}
+
+// In the colour picker opened for a base colour, the "Base colour" choice is renamed to what it means there
+function paletteBaseLabel(text) {
+  const b = $("pal").querySelector('button[data-c="startup"]');
+  if (b) b.lastChild.textContent = text;
+}
+
+async function setBaseColour(body) {
+  const res = await post("/api/base-colour", { device: selLed.dev, cmd: selLed.cmd, ...body });
+  if (!res.ok) { toast(res.error, true); return; }
+  toast(res.message);
+  await refreshNow();
+  await loadConfigUI();
 }
 
 $("ledPanel").addEventListener("click", (e) => {
@@ -2714,7 +2763,13 @@ $("ledPanel").addEventListener("click", (e) => {
   const led = devById(selLed.dev)?.leds.find((l) => l.cmd === selLed.cmd);
   if (!led) return;
   if (a === "identify") identify(selLed.dev, selLed.cmd);
+  if (a === "paste") pasteRule({ device: selLed.dev, led: primaryName(led.names) });
   if (a === "new") openRuleEditor(null, { device: selLed.dev, led: primaryName(led.names) });
+  const btn = e.target.closest("button[data-lp]");
+  // In the colour picker, "Base colour" means: use the panel's (for an LED) or none (for the panel)
+  if (a === "base") { openPalette(btn, (c) => setBaseColour({ color: c.color === "startup" ? null : (c.rgb ?? c.color) })); paletteBaseLabel("Panel's colour"); }
+  if (a === "base-reset") setBaseColour({ color: null });
+  if (a === "base-panel") { openPalette(btn, (c) => setBaseColour({ whole_panel: true, color: c.color === "startup" ? null : (c.rgb ?? c.color) })); paletteBaseLabel("None"); }
 });
 
 function updateRulesLive() {
@@ -2751,6 +2806,7 @@ async function onRuleListClick(e) {
   const rules = structuredClone(scopeRules());
   switch (el.dataset.act) {
     case "edit": return openRuleEditor(i);
+    case "copy": return copyRule(rules[i]);
     case "toggle": rules[i].enabled = el.checked; if (el.checked) delete rules[i].enabled; break;
     case "move": {
       const j = el.dataset.j === "" ? NaN : +el.dataset.j;
@@ -2815,10 +2871,12 @@ function makeSimvarPicker(root, onChange) {
       list.style.display = "block";
       return;
     }
-    const r = await (await fetch("/api/simvars?limit=40&q=" + encodeURIComponent(text))).json();
+    const r = await (await fetch("/api/simvars?q=" + encodeURIComponent(text))).json();
     results = r.results;
     sel = -1;
-    list.innerHTML = results.map((s, i) => `<div data-i="${i}"><b>${esc(s.name)}</b> <small>${esc(s.unit)}</small><i>${esc(s.desc)} · ${esc(s.category)}</i></div>`).join("") ||
+    const more = (r.matches ?? results.length) > results.length
+      ? `<div style="cursor:default"><i>Showing ${results.length} of ${r.matches} matches.</i></div>` : "";
+    list.innerHTML = (results.map((s, i) => `<div data-i="${i}"><b>${esc(s.name)}</b> <small>${esc(s.unit)}</small><i>${esc(s.desc)} · ${esc(s.category)}</i></div>`).join("") + more) ||
       `<div style="cursor:default"><i>No matches</i></div>`;
     list.style.display = "block";
   }
@@ -2978,13 +3036,18 @@ function fillLeds(devId, current) {
   sel.value = current || primaryName(dev?.leds[0]?.names ?? [""]);
 }
 
-async function openRuleEditor(index, target) {
+async function openRuleEditor(index, target, from) {
   const isNew = index == null;
   const firstDev = lastStatus.devices[0];
-  const rule = isNew
+  let rule = isNew
     ? { name: "", simvar: "", device: target?.device ?? firstDev.id, led: target?.led ?? primaryName(firstDev.leds[0].names),
         states: [{ if: "== 1", color: "green" }, { color: "startup" }] }
     : structuredClone(scopeRules()[index]);
+  if (isNew && from) {
+    // Paste: the copied rule, on the chosen LED (or its own LED)
+    rule = { ...structuredClone(from), name: (from.name || "Rule") + " (copy)" };
+    if (target) { rule.device = target.device; rule.led = target.led; }
+  }
   edit = { index, rule };
   $("ruleTitle").textContent = (isNew ? "New rule" : "Edit rule") + (ruleScope ? ` – profile “${ruleScope}”` : "");
   $("rDelete").hidden = isNew;
@@ -3084,7 +3147,8 @@ $("rSave").addEventListener("click", async () => {
   r.led = $("rLed").value;
   r.simvar = edit.picker.value;
   if ($("rEnabled").checked) delete r.enabled; else r.enabled = false;
-  const ac = $("rAircraft").value.trim();
+  // Keep a space at the end ("^Spitfire Mk " is not "^Spitfire Mk1a"), but not one at the start
+  const ac = $("rAircraft").value.trim() ? $("rAircraft").value.replace(/^\s+/, "") : "";
   if (ac) r.aircraft_contains = ac; else delete r.aircraft_contains;
   if ($("rOiOn").checked) {
     r.only_if = { simvar: edit.oiPicker.value, if: edit.oi.if };
@@ -3093,7 +3157,10 @@ $("rSave").addEventListener("click", async () => {
     delete r.only_if;
     delete r.otherwise;
   }
+  const looksLikeCondition = /[<>=]|^[A-Z0-9]+_[A-Z0-9_]+(:\d+)?$/.test(ac);
   const err = !r.name ? "Give the rule a name." : !r.simvar ? "Choose a simvar from the list." :
+    looksLikeCondition ? "“Only when the aircraft name contains” is for a part of the aircraft name, e.g. Comanche – " +
+      "not a condition. For a condition such as SIM_ON_GROUND = 0, tick the extra condition below." :
     ($("rOiOn").checked && !r.only_if.simvar) ? "Choose a simvar for the condition, or turn it off." :
     !r.states.length ? "The rule needs at least one state." : "";
   if (err) { $("rErr").textContent = err; return; }
@@ -3111,6 +3178,33 @@ $("rSave").addEventListener("click", async () => {
 });
 
 $("btnNewRule").addEventListener("click", () => openRuleEditor(null));
+$("btnPasteRule").addEventListener("click", () => pasteRule(null));
+
+// ---- Copy and paste rules (kept in this browser, so they survive a reload) ----
+function copiedRule() {
+  try { return JSON.parse(localStorage.getItem("vlb.copiedRule") || "null"); } catch { return null; }
+}
+function copyRule(rule) {
+  try { localStorage.setItem("vlb.copiedRule", JSON.stringify(rule)); } catch { /* not kept */ }
+  copiedRuleMem = structuredClone(rule);
+  updatePasteButtons();
+  toast(`Rule “${rule.name || "(no name)"}” copied. Paste it with Paste on an LED in the Panels tab, or in the Rules tab.`);
+}
+let copiedRuleMem = null;
+function currentCopy() { return copiedRule() || copiedRuleMem; }
+function updatePasteButtons() {
+  const r = currentCopy();
+  const label = r ? `Paste “${(r.name || "rule").slice(0, 24)}”` : "";
+  $("btnPasteRule").hidden = !r;
+  $("btnPasteRule").textContent = label;
+  document.querySelectorAll(".paste-rule").forEach((b) => { b.hidden = !r; b.textContent = label + (r ? " here" : ""); });
+}
+function pasteRule(target) {
+  const r = currentCopy();
+  if (!r) { toast("Copy a rule first (Copy on a rule).", true); return; }
+  openRuleEditor(null, target, r);
+}
+updatePasteButtons();
 
 fitTabs();
 initialTab();
