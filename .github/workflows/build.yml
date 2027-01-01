@@ -68,16 +68,18 @@ jobs:
         shell: pwsh
         run: |
           ./build.ps1
-          if (-not (Test-Path CockpitLink.exe)) { throw "The build did not produce CockpitLink.exe" }
+          if (-not (Test-Path dist/CockpitLink/CockpitLink.exe)) { throw "The build did not produce dist/CockpitLink/CockpitLink.exe" }
 
       - name: Make the zip
         id: zip
         shell: pwsh
         run: |
           $name = if ($env:TAG) { "CockpitLink-$env:TAG.zip" } else { "CockpitLink-${{ github.sha }}.zip" }
-          Compress-Archive -Path CockpitLink.exe, config.example.json, README.md, LICENSE -DestinationPath $name
+          # CockpitLink.exe and its _internal folder (PyInstaller one-folder build) at the top of the zip
+          Copy-Item config.example.json, README.md, LICENSE dist/CockpitLink/
+          Compress-Archive -Path dist/CockpitLink/* -DestinationPath $name
           "name=$name" >> $env:GITHUB_OUTPUT
-          $exe = (Get-FileHash CockpitLink.exe -Algorithm SHA256).Hash
+          $exe = (Get-FileHash dist/CockpitLink/CockpitLink.exe -Algorithm SHA256).Hash
           $zip = (Get-FileHash $name -Algorithm SHA256).Hash
           "### Build of ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}" >> $env:GITHUB_STEP_SUMMARY
           "Source commit: ``$(git rev-parse HEAD)`` · PyInstaller bootloader compiled in this run" >> $env:GITHUB_STEP_SUMMARY
@@ -100,7 +102,7 @@ jobs:
         env:
           CL_PACKAGE_VERSION: ${{ inputs.package_version }}
         run: |
-          ./msix/build-msix.ps1 -Exe CockpitLink.exe
+          ./msix/build-msix.ps1 -Exe dist/CockpitLink/CockpitLink.exe
           $file = Get-ChildItem CockpitLink-*.msix | Select-Object -First 1
           "name=$($file.Name)" >> $env:GITHUB_OUTPUT
           "| $($file.Name) | ``$((Get-FileHash $file -Algorithm SHA256).Hash)`` |" >> $env:GITHUB_STEP_SUMMARY

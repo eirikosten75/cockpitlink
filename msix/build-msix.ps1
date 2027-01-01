@@ -1,7 +1,7 @@
 # Builds the Microsoft Store package CockpitLink-<version>.msix from CockpitLink.exe (build it first with build.ps1).
 # Needs the Windows SDK (MakeAppx.exe). GitHub Actions runs this in .github/workflows/build.yml.
 # The package is not signed: the Microsoft Store signs it when it is submitted in Partner Center.
-param([string]$Exe = (Join-Path (Split-Path -Parent $PSScriptRoot) "CockpitLink.exe"))
+param([string]$Exe = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\CockpitLink\CockpitLink.exe"))
 
 $ErrorActionPreference = "Stop"
 $root  = Split-Path -Parent $PSScriptRoot

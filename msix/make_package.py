@@ -2,7 +2,7 @@
 
     python msix/make_package.py <CockpitLink.exe> <output folder>
 
-Copies the exe, draws the logo images from the same drawing as the program icon (cockpitlink.make_icon_image) and
+Copies the exe (and its _internal folder, for a one-folder build), draws the logo images from the same drawing as the program icon (cockpitlink.make_icon_image) and
 writes AppxManifest.xml with the version of cockpitlink.py (3.1 -> 3.1.0.0; the Store needs the last number to be 0).
 The folder is then packed with the Windows SDK's MakeAppx (see msix/build-msix.ps1).
 """
@@ -44,6 +44,8 @@ def main() -> None:
     assets = out / "Assets"
     assets.mkdir(parents=True)
     shutil.copy2(exe, out / "CockpitLink.exe")
+    if (exe.parent / "_internal").is_dir():  # PyInstaller one-folder build
+        shutil.copytree(exe.parent / "_internal", out / "_internal")
 
     # App list / taskbar / Start icon, with sizes Windows picks from (plated and unplated)
     cockpitlink.make_icon_image(44).save(assets / "Square44x44Logo.png")

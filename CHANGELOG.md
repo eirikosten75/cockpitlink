@@ -6,6 +6,14 @@ All notable changes to CockpitLink (called Virpil LED Bridge before 3.0). Downlo
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.3.1] – 2027-01-01
+
+### Fixed
+- **Microsoft Defender removed CockpitLink 3.3** as “Trojan:Script/Wacatac.C!ml” (a false positive) when *Start with
+  Windows* was turned on, and took away the startup entry with it. `CockpitLink.exe` now comes with an `_internal`
+  folder next to it instead of unpacking itself into a temporary folder at each start, which is what Defender reacted
+  to. Keep the two together; to update, replace both.
+
 ## [3.3] – 2026-12-31
 
 ### Added

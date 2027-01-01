@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "3.3"
+VERSION = "3.3.1"
 
 log = logging.getLogger("cockpitlink")
 

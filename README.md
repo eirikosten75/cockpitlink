@@ -18,10 +18,10 @@ The LEDs themselves are driven through Virpil's own `VPC_LED_Control.exe`, which
 **From the Microsoft Store:** [CockpitLink in the Microsoft Store](https://apps.microsoft.com/detail/9PD2QM3K4D3X) –
 installs and updates by itself. Or download the zip from GitHub (the same program):
 
-**[Download the latest version (CockpitLink-v3.3.zip)](https://github.com/eirikosten75/cockpitlink/releases/download/v3.3/CockpitLink-v3.3.zip)**
+**[Download the latest version (CockpitLink-v3.3.1.zip)](https://github.com/eirikosten75/cockpitlink/releases/download/v3.3.1/CockpitLink-v3.3.1.zip)**
 – or see all versions under [Releases](https://github.com/eirikosten75/cockpitlink/releases).
 
-The zip contains `CockpitLink.exe` (no Python needed), `config.example.json`, this README and the licence. Unzip it to a folder of your choice and follow the quick start below. On the first start the bridge finds
+The zip contains `CockpitLink.exe` with its `_internal` folder (no Python needed – keep the two together), `config.example.json`, this README and the licence. Unzip it to a folder of your choice and follow the quick start below. On the first start the bridge finds
 your Virpil devices and makes your own `config.json` (section 2). Updating later never overwrites it.
 
 ### Where your files are
@@ -29,7 +29,7 @@ your Virpil devices and makes your own `config.json` (section 2). Updating later
 Your setup – `config.json`, `layouts.json`, the `backups` and `photos` folders and the log `bridge.log` – is kept in
 **`%LOCALAPPDATA%\CockpitLink`** (for example `C:\Users\<you>\AppData\Local\CockpitLink`), not next to the exe.
 *Settings → About → Open data folder* (or *Open data folder* in the tray menu) opens it. So the exe can be anywhere,
-also in `C:\Program Files`, and an update is just a new exe.
+also in `C:\Program Files`, and an update is just a new `CockpitLink.exe` and `_internal` folder.
 
 - **Updating from 3.0 or Virpil LED Bridge:** on the first start, 3.1 copies `config.json`, `layouts.json`, `backups`
   and `photos` from the exe's folder into the data folder. The old files are left where they were, with a note
