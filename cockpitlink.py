@@ -1530,8 +1530,12 @@ GRIP_LED_CMDS = {f"grip_led{i}": f"{20 + i:02d}" for i in range(1, 5)}
 # LED numbers: since 2.0 the bridge uses the numbers of Virpil firmware 20261027 (VPC Software Suite VPC-JOY-20261027),
 # the same as VPC Configuration Tool shows: board LEDs 01-20, slave boards from 21. Older firmware counted the board
 # LEDs from 05; a config.json from before 2.0 is converted once (see migrate_led_numbers).
-LED_NUMBERS = "vpc-20261027-grip21"
-_LED_NUMBERS_BOARD = "vpc-20261027"  # 2.0-3.2: board LEDs right, but grip LEDs still 01-04
+# The grip LEDs (21-40) are marked separately in "grip_leds", so led_numbers stays what 2.0-3.2 expect: 3.3 wrote
+# "vpc-20261027-grip21" there, which 3.2 (still the Microsoft Store version) did not know and took for the old
+# firmware, moving every board LED 4 down.
+LED_NUMBERS = "vpc-20261027"
+GRIP_LEDS_KEY, GRIP_LEDS = "grip_leds", "21-40"
+_LED_NUMBERS_33 = "vpc-20261027-grip21"  # written by 3.3: board and grip LEDs already right
 REQUIRED_VPC_VERSION = "20261027"
 
 # Setup files (Settings → Export / Import, and Export on a device card).
@@ -1561,19 +1565,22 @@ def migrate_led_numbers(cfg: dict) -> bool:
     01-20, and the LEDs of a grip (devices whose LEDs are all called grip_led…) move from 01-20 to 21-40, as the
     grip is add-board 1 of the stick base. Returns True if something was changed."""
     version = cfg.get("led_numbers")
-    if version == LED_NUMBERS:
+    if version == _LED_NUMBERS_33:  # numbers already right, only the marker changes
+        cfg["led_numbers"], cfg[GRIP_LEDS_KEY] = LED_NUMBERS, GRIP_LEDS
+        return True
+    if version == LED_NUMBERS and cfg.get(GRIP_LEDS_KEY) == GRIP_LEDS:
         return False
     for spec in cfg.get("devices", {}).values():
         if not (isinstance(spec, dict) and isinstance(spec.get("leds"), dict)):
             continue
         leds = spec["leds"]
-        if version != _LED_NUMBERS_BOARD:
+        if version != LED_NUMBERS:
             leds = {n: (f"{int(c) - 4:02d}" if str(c).isdigit() and int(c) >= 5 else c) for n, c in leds.items()}
             spec.pop("led_numbering", None)
-        if leds and all(n.startswith("grip_led") for n in leds):
+        if cfg.get(GRIP_LEDS_KEY) != GRIP_LEDS and leds and all(n.startswith("grip_led") for n in leds):
             leds = {n: (f"{int(c) + 20:02d}" if str(c).isdigit() and 1 <= int(c) <= 20 else c) for n, c in leds.items()}
         spec["leds"] = leds
-    cfg["led_numbers"] = LED_NUMBERS
+    cfg["led_numbers"], cfg[GRIP_LEDS_KEY] = LED_NUMBERS, GRIP_LEDS
     return True
 
 
@@ -1609,7 +1616,7 @@ DEFAULT_BASE_CONFIG = {
                         "command_template": "\"{exe}\" {vid} {pid} {cmd} {r} {g} {b}"},
     "api": {"host": "127.0.0.1", "http_port": 8765, "udp_port": 8766},
     "sim_poll_ms": 200, "blink_interval_ms": 500, "on_disconnect_color": "startup", "on_exit": "startup",
-    "led_numbers": LED_NUMBERS, "devices": {}, "rules": [],
+    "led_numbers": LED_NUMBERS, GRIP_LEDS_KEY: GRIP_LEDS, "devices": {}, "rules": [],
 }
 
 
@@ -2225,6 +2232,7 @@ class Bridge:
             "bridge_version": VERSION,
             "exported": time.strftime("%Y-%m-%d %H:%M"),
             "led_numbers": cfg.get("led_numbers", LED_NUMBERS),
+            GRIP_LEDS_KEY: cfg.get(GRIP_LEDS_KEY),
             "devices": {k: devs[k] for k in keys},
             "rules": rules,
             "profiles": profiles,
@@ -2265,10 +2273,9 @@ class Bridge:
         for k in ("startup", "colors", "layouts", "settings"):
             if not isinstance(d.get(k, {}), dict):
                 raise ValueError(f"'{k}' in the file must be an object")
-        d["converted"] = d.get("led_numbers") != LED_NUMBERS
-        if d["converted"]:  # made for the old firmware (board LEDs 05-24)
-            fake = {"devices": devices}
-            migrate_led_numbers(fake)
+        # made for older firmware or an older version (grip LEDs 01-04)
+        fake = {"devices": devices, "led_numbers": d.get("led_numbers"), GRIP_LEDS_KEY: d.get(GRIP_LEDS_KEY)}
+        d["converted"] = migrate_led_numbers(fake) and d.get("led_numbers") != _LED_NUMBERS_33
         return d
 
     @staticmethod

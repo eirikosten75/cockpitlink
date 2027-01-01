@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Windows* was turned on, and took away the startup entry with it. `CockpitLink.exe` now comes with an `_internal`
   folder next to it instead of unpacking itself into a temporary folder at each start, which is what Defender reacted
   to. Keep the two together; to update, replace both.
+- **The Microsoft Store version 3.2 moved every panel LED 4 down** when it started with a setup saved by 3.3 (it did
+  not know the new LED number mark and took the setup for the old firmware). The mark is now one that 3.2 knows, and
+  3.3.1 changes it by itself. If your LEDs are wrong after the Store version has run, restore the backup from before
+  in the data folder's `backups` (or *Settings → Back up and share*).
 
 ## [3.3] – 2026-12-31
 
